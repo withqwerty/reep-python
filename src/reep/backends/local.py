@@ -11,7 +11,7 @@ import logging
 import unicodedata
 from typing import TYPE_CHECKING, Any
 
-from reep import _historical_v4, _store, _v4, _v4_store
+from reep import _historical_v4, _store, _v4, _v4_store, _v5
 from reep.backends.base import resolution_from_states
 from reep.errors import CatalogMissingError, UnsupportedReleaseError
 from reep.models import (
@@ -40,6 +40,8 @@ __all__ = ["LocalBackend"]
 logger = logging.getLogger(__name__)
 
 _MAX_REDIRECT_HOPS = 8
+# The family of versioned register layouts; a version not named here is refused.
+_REGISTER_FAMILY = "reep-public-register/"
 # Entity statuses that end a redirect chain; any other status has no current ID.
 _LIVE = frozenset({"active", "retired"})
 _STRIP_ACCENTS_TABLE = str.maketrans(
@@ -138,9 +140,28 @@ class LocalBackend:
                 hint="Point REEP_DUCKDB_PATH at a reep-register-v1.duckdb file.",
             )
         self._meta = _store.read_metadata(self._con)
-        self._historical = self._meta.get(_store.META_LAYOUT) == _historical_v4.LAYOUT
-        self._v4 = self._meta.get(_store.META_SCHEMA) == _v4.SCHEMA or self._historical
+        self._search_pending = False
+        schema = self._meta.get(_store.META_SCHEMA)
         if (
+            schema is not None
+            and schema.startswith(_REGISTER_FAMILY)
+            and schema != _v5.SCHEMA
+        ):
+            self._con.close()
+            raise UnsupportedReleaseError(
+                f"{path} holds release schema {schema!r}, which this version of "
+                "reep cannot read.",
+                hint="Upgrade the reep package: pip install --upgrade reep",
+            )
+        self._historical = self._meta.get(_store.META_LAYOUT) == _historical_v4.LAYOUT
+        self._v4 = schema in (_v4.SCHEMA, _v5.SCHEMA) or self._historical
+        if schema == _v5.SCHEMA and _store.META_SOURCE not in self._meta:
+            try:
+                self._bind_shipped_v5()
+            except Exception:
+                self._con.close()
+                raise
+        elif (
             not self._v4
             and not self._meta
             and "canonical_name" in _store.table_columns(self._con, "entities")
@@ -195,6 +216,44 @@ class LocalBackend:
         }
         self._v4 = True
         self._historical = historical
+
+    def _bind_shipped_v5(self) -> None:
+        """Adapt a shipped register 5 file in memory; never write to the release."""
+        if self._tables != _v5.SHIPPED_TABLES:
+            raise UnsupportedReleaseError(
+                "Shipped register 5 table inventory differs from its contract."
+            )
+        for table in sorted(self._tables):
+            _v5.validate_columns(table, _store.table_columns(self._con, table))
+        self._con.close()
+        import duckdb
+
+        self._con = duckdb.connect(":memory:")
+        path = str(self.path.resolve()).replace("'", "''")
+        self._con.execute(f"ATTACH '{path}' AS downloaded (READ_ONLY)")
+        for table in _v5.TABLES:
+            self._con.execute(
+                f"CREATE VIEW {table} AS "
+                + _v5.projection(table, f"downloaded.main.{table}")
+            )
+        _v4_store.check_content(self._con, redirect_reasons=False)
+        self._con.execute(
+            "CREATE VIEW aliases AS " + _v4_store.aliases_query(set(_v5.TABLES))
+        )
+        # The release ships no entity_search table; search builds it on first use.
+        self._tables = set(_v5.TABLES) | {"aliases", "entity_search"}
+        self._meta = {
+            **self._meta,
+            "publication_identity": "unverified_local_file",
+            "lifecycle": "not_published",
+        }
+        self._search_pending = True
+
+    def _ensure_search(self) -> None:
+        """Build the search table of a shipped register 5 file, once."""
+        if self._search_pending:
+            _store.build_entity_search(self._con)
+            self._search_pending = False
 
     def close(self) -> None:
         """Close the DuckDB connection."""
@@ -682,6 +741,7 @@ class LocalBackend:
         tokens = normalised.split()
         if not tokens:
             return []
+        self._ensure_search()
         params: dict[str, Any] = {"q": normalised, "limit": limit, "offset": offset}
         conditions = []
         for i, token in enumerate(tokens):

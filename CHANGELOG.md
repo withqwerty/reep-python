@@ -7,6 +7,22 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `reep catalog sync`, `Register.local` and a shipped `reep-register.duckdb` work
+  with release 2026-11-23.1 and later, which use the narrower
+  `reep-public-register/5` layout
+  ([#15](https://github.com/withqwerty/reep-python/issues/15)). The SDK binds the
+  release's `schema.json` and requires its exact tables and columns. Entity
+  corroboration, bridge `rung` and `upstream_status`, and redirect reasons are not
+  in this layout, so they are None. The releases have no `matches`, so local
+  match queries are unavailable for them. A shipped file builds its search table
+  on the first search. These releases publish no change feed, so sync takes a
+  snapshot.
+- A release with an unknown file inventory, or a shipped file that names an
+  unknown `reep-public-register/` version, now fails with `unsupported_release`
+  and an upgrade hint, not an internal error.
+
 ## [0.3.0] - 2026-11-12
 
 ### Fixed

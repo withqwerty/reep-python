@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import duckdb
 
-from reep import _historical_v4, _v4, _v4_store
+from reep import _historical_v4, _v4, _v4_store, _v5
 from reep._version import __version__
 from reep.errors import CatalogInUseError, UnsupportedReleaseError
 from reep.models import WITHDRAWN_REASONS
@@ -141,7 +141,10 @@ def build_store(spec: StoreSpec, dest: Path) -> None:
         UnsupportedReleaseError: If a table lacks a required column, has an
             unknown redirect reason or status, or has the wrong row count.
     """
-    physical = spec.schema_version == _v4.SCHEMA or spec.layout == _historical_v4.LAYOUT
+    physical = (
+        spec.schema_version in (_v4.SCHEMA, _v5.SCHEMA)
+        or spec.layout == _historical_v4.LAYOUT
+    )
     for table in SLIM_TABLES:
         if table not in spec.tables:
             raise UnsupportedReleaseError(f"The release has no {table} table.")
@@ -233,6 +236,19 @@ def load_table(
         f"DESCRIBE SELECT * FROM read_csv(?, {_CSV_OPTIONS})", [str(path)]
     ).fetchall()
     columns = [str(row[0]) for row in header]
+    if schema_version == _v5.SCHEMA:
+        _v5.validate_columns(table, columns)
+        try:
+            con.execute(
+                f"CREATE TABLE {table} AS "
+                + _v5.projection(table, f"read_csv(?, {_CSV_OPTIONS})"),
+                [str(path)],
+            )
+        except duckdb.Error as exc:
+            raise UnsupportedReleaseError(
+                f"Invalid register 5 {table} CSV content."
+            ) from exc
+        return
     if schema_version == _v4.SCHEMA or layout == _historical_v4.LAYOUT:
         historical = layout == _historical_v4.LAYOUT
         _v4_store.validate_columns(table, columns, historical=historical)
@@ -294,6 +310,9 @@ def check_store(
                 f"{table} has {actual} rows, but the manifest lists {expected}.",
                 hint="The file may be damaged. Delete it and download it again.",
             )
+    if schema_version == _v5.SCHEMA:
+        _v4_store.check_content(con, redirect_reasons=False)
+        return
     if schema_version == _v4.SCHEMA or layout == _historical_v4.LAYOUT:
         _v4_store.check_content(con)
         return

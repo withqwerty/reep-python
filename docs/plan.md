@@ -215,6 +215,33 @@ references; it does not qualify or activate the underlying generation. Tests use
 actual exporter bytes and a clearly synthetic selector, with the actual site
 parser checked independently. Live CDN/authentication is a later deployment gate.
 
+### Register 5 layout
+
+From release 2026-11-23.1 the v4 descriptor carries a narrower register,
+`reep-public-register/5`. The descriptor's file inventory tells the two layouts
+apart: register 5 lists six tables (entities, bridges, redirects, overlay links,
+overlay aliases, provider aliases) as `*.parquet` and `*.csv.gz` only, plus
+`schema.json` and `LICENSE.txt`. There are no `matches`, `edges` or `entity_search`
+files. The SDK downloads `schema.json`, binds it to the descriptor's SHA-256 and
+size, and requires its exact `schema_version`, tables, column names and `VARCHAR`
+types before it reads any table. Its producer counts cover the six tables.
+
+The store adapter adds the SDK's columns that register 5 does not publish as
+NULL: entity `status` and corroboration fields, bridge `rung` and
+`upstream_status`, and redirect `reason`. Entity `label` is `canonical_name`, and
+overlay alias `name` is `alias`. Lifecycle reporting is as for v4. A redirect has
+no published reason, so `IdState.reason` is None; the redirect is followed, never
+relabelled as a merge. The redirect checks are as for v4, except that a reason is
+not required.
+
+A shipped register 5 `reep-register.duckdb` carries `release_metadata` with its
+schema version and release stamp. The SDK checks its exact table inventory and
+columns, adapts it in memory through read-only views, and builds `entity_search`
+on the first search. The file has no matches. A shipped file that names another
+`reep-public-register/` version is refused with an upgrade hint; a descriptor with
+an unknown inventory is refused the same way. Register 5 publishes no change
+feed, so replay is unavailable and sync takes a snapshot.
+
 ## 7. Agent contract (CLI and MCP)
 
 The CLI is designed for people and for AI agents that act for them. The contract below is

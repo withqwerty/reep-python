@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Self, TypeAlias
 
 import httpx
 
-from reep import _historical_v4, _v4
+from reep import _historical_v4, _v4, _v5
 from reep._version import USER_AGENT
 from reep.config import DEFAULT_RELEASES_URL
 from reep.errors import (
@@ -40,6 +40,7 @@ __all__ = [
     "ReleaseClient",
     "ReleaseFile",
     "ReleaseManifest",
+    "bind_register_schema",
     "sha256_file",
     "validate_stamp",
     "with_source_manifest",
@@ -50,9 +51,12 @@ logger = logging.getLogger(__name__)
 #: Manifest versions that this version of reep can read.
 SUPPORTED_MANIFEST_VERSIONS = frozenset({1, 4})
 #: Release schema versions that this version of reep can read.
-SUPPORTED_SCHEMA_VERSIONS = frozenset({"bridge-register-v1", _v4.SCHEMA})
+SUPPORTED_SCHEMA_VERSIONS = frozenset({"bridge-register-v1", _v4.SCHEMA, _v5.SCHEMA})
 
 _LATEST_SCHEMA = "reep-public-release-latest-v1"
+#: Register layouts published through the v4 download descriptor.
+_DOWNLOAD_SCHEMAS = frozenset({_v4.SCHEMA, _v5.SCHEMA})
+_INVENTORIES = (_v4.FILES, _v5.FILES)
 _STAMP = re.compile(r"^\d{8}T\d{6}Z$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -182,7 +186,10 @@ class ReleaseManifest:
     @property
     def unpublished_lifecycle(self) -> bool:
         """Whether this explicit layout supplies presence but no lifecycle state."""
-        return self.schema_version == _v4.SCHEMA or self.layout == _historical_v4.LAYOUT
+        return (
+            self.schema_version in _DOWNLOAD_SCHEMAS
+            or self.layout == _historical_v4.LAYOUT
+        )
 
     @classmethod
     def from_json(cls, data: object) -> ReleaseManifest:
@@ -201,10 +208,10 @@ class ReleaseManifest:
         if not isinstance(data, dict):
             raise UnsupportedReleaseError("release.json is not a JSON object.")
         if data.get("schema") == _v4.SCHEMA:
-            parsed = _v4.descriptor(data)
+            parsed = _v4.descriptor(data, inventories=_INVENTORIES)
             return cls(
                 stamp=parsed["stamp"],
-                schema_version=_v4.SCHEMA,
+                schema_version=_download_schema(parsed),
                 manifest_version=4,
                 generated_at=parsed["generated_at"],
                 tier=None,
@@ -289,7 +296,7 @@ class ReleaseManifest:
         Returns:
             The entry, or ``None``.
         """
-        prefix = "" if self.schema_version == _v4.SCHEMA else "csv/"
+        prefix = "" if self.schema_version in _DOWNLOAD_SCHEMAS else "csv/"
         return self.files.get(f"{prefix}{table}.csv.gz")
 
     @property
@@ -297,6 +304,8 @@ class ReleaseManifest:
         """Return the names of the CSV tables in the release."""
         if self.schema_version == _v4.SCHEMA:
             return tuple(sorted(_v4.TABLES))
+        if self.schema_version == _v5.SCHEMA:
+            return tuple(sorted(_v5.TABLES))
         if self.layout == _historical_v4.LAYOUT:
             return tuple(sorted(_historical_v4.TABLES))
         names = [
@@ -511,9 +520,11 @@ class ReleaseClient:
             )
         if pointer is not None and pointer.layout != manifest.layout:
             raise UnsupportedReleaseError("Selector and descriptor layout differ.")
-        if manifest.schema_version == _v4.SCHEMA:
+        if manifest.schema_version in _DOWNLOAD_SCHEMAS:
             parsed = _v4.descriptor(
-                dict(manifest.raw), pointer.selection if pointer else None
+                dict(manifest.raw),
+                pointer.selection if pointer else None,
+                inventories=_INVENTORIES,
             )
             if pointer is not None and pointer.selection is None:
                 raise UnsupportedReleaseError(
@@ -522,6 +533,11 @@ class ReleaseClient:
             ref = parsed["files"]["manifest.json"]
             raw = self._get_bytes(ref["key"], max_bytes=_v4.METADATA_LIMIT)
             manifest = with_source_manifest(manifest, raw)
+            if manifest.schema_version == _v5.SCHEMA:
+                ref = parsed["files"]["schema.json"]
+                bind_register_schema(
+                    manifest, self._get_bytes(ref["key"], max_bytes=_v4.METADATA_LIMIT)
+                )
         elif pointer is not None and pointer.selection is not None:
             raise UnsupportedReleaseError(
                 "A v4 selector cannot select a legacy manifest."
@@ -719,7 +735,10 @@ def with_source_manifest(manifest: ReleaseManifest, raw: bytes) -> ReleaseManife
     if manifest.layout == _historical_v4.LAYOUT:
         _historical_v4.source_counts(raw, dict(manifest.raw))
         return manifest
-    counts = _v4.source_counts(raw, dict(manifest.raw))
+    count_keys = (
+        _v5.COUNT_KEYS if manifest.schema_version == _v5.SCHEMA else _v4.COUNT_KEYS
+    )
+    counts = _v4.source_counts(raw, dict(manifest.raw), count_keys)
     return replace(
         manifest,
         files={
@@ -729,3 +748,23 @@ def with_source_manifest(manifest: ReleaseManifest, raw: bytes) -> ReleaseManife
             for name, entry in manifest.files.items()
         },
     )
+
+
+def bind_register_schema(manifest: ReleaseManifest, raw: bytes) -> None:
+    """Check a register 5 release's ``schema.json`` against its descriptor.
+
+    Args:
+        manifest: The register 5 release manifest.
+        raw: The bytes of ``schema.json``.
+
+    Raises:
+        ChecksumMismatchError: If the bytes differ from the descriptor.
+        UnsupportedReleaseError: If the schema differs from the layout this
+            version of reep reads.
+    """
+    _v5.schema_document(raw, dict(manifest.raw)["files"]["schema.json"])
+
+
+def _download_schema(descriptor: Mapping[str, Any]) -> str:
+    """Name the register layout that a v4 download descriptor's inventory carries."""
+    return _v5.SCHEMA if frozenset(descriptor["files"]) == _v5.FILES else _v4.SCHEMA

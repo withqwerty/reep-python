@@ -165,8 +165,21 @@ def selection(value: object) -> dict[str, Any]:
     return result
 
 
-def descriptor(value: object, selected: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Validate the actual site publisher's immutable downloads descriptor."""
+def descriptor(
+    value: object,
+    selected: dict[str, Any] | None = None,
+    inventories: tuple[frozenset[str], ...] = (FILES,),
+) -> dict[str, Any]:
+    """Validate the actual site publisher's immutable downloads descriptor.
+
+    Args:
+        value: The parsed ``release.json``.
+        selected: The selector that named this descriptor, if any.
+        inventories: The exact file inventories that this reader accepts.
+
+    Returns:
+        The descriptor.
+    """
     result = exact(
         value,
         {
@@ -222,7 +235,15 @@ def descriptor(value: object, selected: dict[str, Any] | None = None) -> dict[st
             ),
             "selector/descriptor identity mismatch",
         )
-    files = exact(result["files"], set(FILES), "public file inventory")
+    need(isinstance(result["files"], dict), "public file inventory")
+    if frozenset(result["files"]) not in inventories:
+        raise UnsupportedReleaseError(
+            f"Release {result['stamp']} uses a file layout that this version of "
+            "reep cannot read.",
+            hint="Upgrade the reep package (pip install --upgrade reep), or sync an "
+            "older release with --stamp.",
+        )
+    files = dict(result["files"])
     keys: set[str] = set()
     for name, value in files.items():
         ref = reference(value)
@@ -246,7 +267,11 @@ def bound_bytes(raw: bytes, ref: dict[str, Any], label: str) -> None:
         raise ChecksumMismatchError(f"{label} differs from its immutable reference.")
 
 
-def source_counts(raw: bytes, release: dict[str, Any]) -> dict[str, int]:
+def source_counts(
+    raw: bytes,
+    release: dict[str, Any],
+    count_keys: dict[str, str] = COUNT_KEYS,
+) -> dict[str, int]:
     """Bind the producer manifest's counts and mapping-table checksums."""
     bound_bytes(raw, release["files"]["manifest.json"], "manifest.json")
     value = loads(raw, "manifest.json")
@@ -264,7 +289,7 @@ def source_counts(raw: bytes, release: dict[str, Any]) -> dict[str, int]:
             f"source checksum for {name}",
         )
     counts: dict[str, int] = {}
-    for table, key in COUNT_KEYS.items():
+    for table, key in count_keys.items():
         count = value.get(key)
         need(type(count) is int and count >= 0, f"{table} row count")
         counts[table] = count

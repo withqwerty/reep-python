@@ -1,0 +1,115 @@
+{
+  "schema_version": "reep-public-register/5",
+  "tables": {
+    "entities": [
+      {
+        "name": "reep_id",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "entity_type",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "canonical_name",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "gender",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "country",
+        "type": "VARCHAR"
+      }
+    ],
+    "bridges": [
+      {
+        "name": "reep_id",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "provider",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "namespace",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "external_id",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "entity_type",
+        "type": "VARCHAR"
+      }
+    ],
+    "redirects": [
+      {
+        "name": "from_id",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "to_id",
+        "type": "VARCHAR"
+      }
+    ],
+    "overlay_links": [
+      {
+        "name": "reep_id",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "qid",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "entity_type",
+        "type": "VARCHAR"
+      }
+    ],
+    "overlay_aliases": [
+      {
+        "name": "reep_id",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "qid",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "alias",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "language",
+        "type": "VARCHAR"
+      }
+    ],
+    "provider_aliases": [
+      {
+        "name": "reep_id",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "alias",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "alias_kind",
+        "type": "VARCHAR"
+      }
+    ],
+    "release_metadata": [
+      {
+        "name": "key",
+        "type": "VARCHAR"
+      },
+      {
+        "name": "value",
+        "type": "VARCHAR"
+      }
+    ]
+  }
+}

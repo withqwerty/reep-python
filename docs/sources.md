@@ -31,6 +31,12 @@ refuses unpublished match filters (`status`, `competition_id`, and for
 `publication_identity = "unverified_local_file"` without exposing internal `_*`
 relations.
 
+Releases from 2026-11-23.1 carry the narrower `reep-public-register/5` layout in
+the same descriptor. The SDK also verifies the release's `schema.json`. Entity
+corroboration, bridge `rung` and `upstream_status`, and redirect reasons are not
+published, so they are None. Local match queries are unavailable for these
+releases.
+
 ## What the API returns differently
 
 The local data is the full release. The API serves the same release with these

@@ -149,8 +149,17 @@ def projection(table: str, relation: str, *, historical: bool = False) -> str:
     return f"SELECT *{additions.get(table, '')} FROM {relation}"  # noqa: S608
 
 
-def check_content(con: duckdb.DuckDBPyConnection) -> None:
-    """Check keys and redirect termination without inventing legacy reasons."""
+def check_content(
+    con: duckdb.DuckDBPyConnection, *, redirect_reasons: bool = True
+) -> None:
+    """Check keys and redirect termination without inventing legacy reasons.
+
+    Args:
+        con: An open connection.
+        redirect_reasons: Require a reason on every redirect. Register 5 publishes
+            none, so its redirects carry a NULL reason.
+    """
+    no_reason = " OR reason IS NULL OR reason=''" if redirect_reasons else ""
     checks = {
         "empty/duplicate entity IDs": (
             "SELECT count(*) FROM (SELECT reep_id FROM entities GROUP BY "
@@ -174,8 +183,9 @@ def check_content(con: duckdb.DuckDBPyConnection) -> None:
             "SELECT count(*) FROM bridges b ANTI JOIN entities e USING(reep_id)"
         ),
         "empty redirects": (
-            "SELECT count(*) FROM redirects WHERE from_id IS NULL OR from_id='' "
-            "OR to_id IS NULL OR to_id='' OR reason IS NULL OR reason=''"
+            # no_reason is one of two constant SQL fragments.
+            "SELECT count(*) FROM redirects WHERE from_id IS NULL OR from_id='' "  # noqa: S608
+            f"OR to_id IS NULL OR to_id=''{no_reason}"
         ),
         "duplicate redirect sources": (
             "SELECT count(*) FROM (SELECT from_id FROM redirects GROUP BY "

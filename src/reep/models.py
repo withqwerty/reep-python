@@ -7,6 +7,7 @@ JSON-ready data, which the CLI and the MCP server use for their output.
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import enum
 import re
 from dataclasses import dataclass, field
@@ -25,6 +26,8 @@ __all__ = [
     "Bridge",
     "Entity",
     "EntityMatch",
+    "IdHistoryEntry",
+    "IdOutcome",
     "IdState",
     "IdStatus",
     "ProviderId",
@@ -368,6 +371,45 @@ class IdState:
         return _fields_dict(self)
 
 
+class IdOutcome(enum.StrEnum):
+    """What happened to a Reep ID, as the release's ID history records it."""
+
+    #: The ID merged into another; ``IdHistoryEntry.successor_id`` is the survivor.
+    MERGED = "merged"
+    #: Some of the ID's provider IDs now belong to ``successor_id``; the ID stays.
+    SPLIT = "split"
+    #: The ID was retired: withdrawn, with no survivor. It is not reused.
+    RETIRED = "retired"
+
+
+@dataclass(frozen=True, slots=True)
+class IdHistoryEntry:
+    """One fact in the public history of a Reep ID.
+
+    The history is append-only: a fact once published does not change. A split
+    into two new IDs is two entries.
+
+    Attributes:
+        reep_id: The ID the fact is about.
+        outcome: What happened to it.
+        successor_id: For ``MERGED``, the ID it merged into at the time (one step;
+            use ``Register.current`` for where it points now). For ``SPLIT``, the
+            new ID that took part of its provider IDs. ``None`` for ``RETIRED``.
+        effective_date: The UTC day on which Reep accepted the fact.
+        release_stamp: The release that answered the lookup.
+    """
+
+    reep_id: str
+    outcome: IdOutcome
+    successor_id: str | None
+    effective_date: datetime.date
+    release_stamp: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the entry as a JSON-ready dictionary."""
+        return _fields_dict(self)
+
+
 @dataclass(frozen=True, slots=True)
 class Entity:
     """A Reep entity with its bridges.
@@ -534,6 +576,8 @@ def to_jsonable(value: Any) -> Any:
         return value.to_dict()
     if isinstance(value, enum.Enum):
         return value.value
+    if isinstance(value, datetime.date):
+        return value.isoformat()
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
             f.name: to_jsonable(getattr(value, f.name))

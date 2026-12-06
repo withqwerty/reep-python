@@ -87,6 +87,11 @@ status remain null; `published` does not mean active:
 reep current rp53af22bbeaa667 --json
 ```
 
+To say what happened to an ID and when, run `reep history <reep_id> --json`. Each
+entry has an `outcome` (`merged`, `split` or `retired`), a `successor_id` and an
+`effective_date` (UTC day). Releases from register 6 on publish the history; an
+older release answers with the `unsupported_release` error.
+
 Resolve many IDs: pass several, or one per line on stdin with `-`:
 
 ```bash
@@ -128,4 +133,5 @@ Errors go to stderr as `{"error": {"code": ..., "message": ..., "hint": ...}}`.
 ## MCP
 
 `reep mcp` (extra `reep[mcp]`) serves the same lookups as read-only MCP tools:
-`resolve`, `translate`, `current`, `entity`, `search`, `providers` and `status`.
+`resolve`, `translate`, `current`, `history`, `entity`, `search`, `providers` and
+`status`.

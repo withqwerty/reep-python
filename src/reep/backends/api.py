@@ -17,9 +17,10 @@ Differences from the local backend:
 
 from __future__ import annotations
 
+import datetime
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
@@ -37,12 +38,15 @@ from reep.errors import (
     QuotaExceededError,
     RateLimitError,
     UnknownProviderError,
+    UnsupportedReleaseError,
 )
 from reep.models import (
     ENTITY_TYPE_BY_LETTER,
     Bridge,
     Entity,
     EntityMatch,
+    IdHistoryEntry,
+    IdOutcome,
     IdState,
     IdStatus,
     ProviderId,
@@ -578,6 +582,83 @@ class ApiBackend:
                 return None
             body = self._json(response)
         return self._entity_from_body(body, redirected_from=redirected_from)
+
+    def history(self, reep_id: str) -> list[IdHistoryEntry]:
+        """Return the public history of a Reep ID (``GET /entities/{id}/history``).
+
+        The API answers the history of the ID asked for, without following its
+        redirects.
+
+        Args:
+            reep_id: A valid Reep ID.
+
+        Returns:
+            The entries, oldest first.
+
+        Raises:
+            NotFoundError: If the API does not know the ID.
+            UnsupportedReleaseError: If the API publishes no ID history.
+            ApiError: If the answer does not have the documented shape.
+        """
+        response = self._request("GET", f"/entities/{reep_id}/history")
+        if response.status_code == 404:
+            body = _body(response)
+            message = str(body.get("message") or "")
+            if "sub-resource" in message:
+                # The catch-all for entity routes that the API does not serve.
+                raise UnsupportedReleaseError(
+                    "The API publishes no ID history yet.",
+                    hint="Use a downloaded register 6 release: reep catalog sync.",
+                )
+            raise NotFoundError(
+                f"The API has no entity, redirect or history for {reep_id}.",
+                hint="Check the ID, or use current() to see its state.",
+            )
+        body = self._json(response)
+        rows = body.get("history")
+        if not isinstance(rows, list):
+            raise ApiError(
+                "The API returned an unexpected history response.",
+                status=response.status_code,
+            )
+        entries: list[IdHistoryEntry] = []
+        for row in rows:
+            entries.append(self._history_entry(reep_id, row, response.status_code))
+        return sorted(
+            entries,
+            key=lambda e: (e.effective_date, e.outcome.value, e.successor_id or ""),
+        )
+
+    def _history_entry(self, reep_id: str, row: object, status: int) -> IdHistoryEntry:
+        """Parse one history row, refusing a shape the SDK does not know."""
+        try:
+            if not isinstance(row, dict):
+                raise TypeError(row)
+            item = cast("dict[str, Any]", row)
+            outcome = IdOutcome(item["outcome"])
+            successor = item.get("successor_id") or None
+            day = item["effective_date"]
+            if (
+                item.get("reep_id", reep_id) != reep_id
+                or not isinstance(day, str)
+                or len(day) != 10
+                or (successor is None) != (outcome is IdOutcome.RETIRED)
+                or not (successor is None or isinstance(successor, str))
+            ):
+                raise ValueError(row)
+            return IdHistoryEntry(
+                reep_id=reep_id,
+                outcome=outcome,
+                successor_id=successor,
+                effective_date=datetime.date.fromisoformat(day),
+                release_stamp=self.release_stamp,
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ApiError(
+                "The API returned a history row that this version of reep cannot read.",
+                status=status,
+                hint="Upgrade the reep package: pip install --upgrade reep",
+            ) from exc
 
     def _entity_from_body(
         self, body: dict[str, Any], *, redirected_from: str | None = None

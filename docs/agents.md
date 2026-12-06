@@ -54,6 +54,7 @@ claude mcp add reep -- reep mcp
 | `translate` | Returns another provider's IDs for the same entity. |
 | `translate_many` | Translates up to 50 provider IDs to another provider's IDs in one call. |
 | `current` | Returns the state of a stored Reep ID (active, redirected, withdrawn, ...). |
+| `history` | Returns what happened to a Reep ID (merged, split, retired) and when. |
 | `entity` | Returns an entity with its label and all its provider IDs. |
 | `search` | Searches by name, for discovery only (at most 50 results per call). |
 | `providers` | Lists the provider and namespace pairs (at most 50 per call). |

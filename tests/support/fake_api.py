@@ -2,7 +2,8 @@
 
 The shapes follow ``reep-site/src/lib/next-api.ts`` and ``public/openapi.yaml``:
 ``/meta``, ``/providers``, ``/key``, ``/resolve/{provider}/{external_id}``,
-``/batch``, ``/entities/{reep_id}``, ``/search`` and ``/changes/releases``.
+``/batch``, ``/entities/{reep_id}``, ``/entities/{reep_id}/history`` (T19, the
+route the site adds), ``/search`` and ``/changes/releases``.
 """
 
 from __future__ import annotations
@@ -44,6 +45,10 @@ class FakeApi:
     calls: list[tuple[str, str]] = field(default_factory=list)
     fail_statuses: list[int] = field(default_factory=list)
     batch_sizes: list[int] = field(default_factory=list)
+    #: ``id_history`` rows, as the site serves them; empty before register 6.
+    history: list[dict[str, Any]] = field(default_factory=list)
+    #: Whether the site serves ``/entities/{id}/history`` (False: the catch-all).
+    history_route: bool = True
 
     def __post_init__(self) -> None:
         self.redirects = {
@@ -178,6 +183,8 @@ class FakeApi:
         if parts[:1] == ["entities"] and len(parts) == 2:
             status, body = self._entity(parts[1], params.get("include", ""))
             return self._json(body, status)
+        if parts[:1] == ["entities"] and len(parts) == 3 and parts[2] == "history":
+            return self._history(parts[1])
         if parts == ["search"]:
             return self._search(params)
         if parts == ["changes", "releases"]:
@@ -287,6 +294,24 @@ class FakeApi:
             payload["requested_id"] = reep_id
             payload["redirected_to"] = target
         return 200, payload
+
+    def _history(self, reep_id: str) -> httpx.Response:
+        """The planned site route: the history of the ID asked for, no walk."""
+        if not self.history_route:
+            return self._json(
+                {"error": "not_found", "message": "Unknown entity sub-resource."}, 404
+            )
+        rows = [r for r in self.history if r["reep_id"] == reep_id]
+        if not rows and reep_id not in self.entities and reep_id not in self.redirects:
+            return self._json(
+                {
+                    "error": "not_found",
+                    "message": f"Entity '{reep_id}' was not found in this release.",
+                    "id": reep_id,
+                },
+                404,
+            )
+        return self._json({"reep_id": reep_id, "history": rows, "count": len(rows)})
 
     def _batch(self, body: dict[str, Any]) -> httpx.Response:
         requests = body.get("requests")

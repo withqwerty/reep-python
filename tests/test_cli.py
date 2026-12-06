@@ -288,6 +288,41 @@ def test_db_option_reads_a_shipped_file(cli: Cli, bucket: FixtureBucket) -> None
     assert doc["release_stamp"] == STAMP_2
 
 
+def test_history(cli: Cli, tmp_path: Path) -> None:
+    from tests.support.v5_release import OLD
+    from tests.support.v6_release import TEAM, V6Bucket
+
+    shipped = V6Bucket(tmp_path / "release").root / "reep-register.duckdb"
+    code, doc = cli.json("history", OLD, "--db", str(shipped))
+    assert code == 0
+    assert doc["command"] == "history"
+    assert doc["data"] == [
+        {
+            "reep_id": OLD,
+            "outcome": "merged",
+            "successor_id": TEAM,
+            "effective_date": "2026-11-30",
+            "release_stamp": doc["release_stamp"],
+        }
+    ]
+    code, out, _ = cli("history", OLD, "--db", str(shipped))
+    assert code == 0
+    assert "merged" in out
+    assert TEAM in out
+    code, out, _ = cli("history", "rt971db2320f2d4e", "--db", str(shipped))
+    assert code == 0
+    assert "no merges" in out
+    code, _, err = cli("history", "rt0123456789abcd", "--db", str(shipped), "--json")
+    assert code == 3
+    assert json.loads(err)["error"]["code"] == "not_found"
+    code, _, err = cli("history", "568177", "--db", str(shipped), "--json")
+    assert code == 2
+    # A release before register 6 publishes no history: a data error.
+    code, _, err = cli("history", TEAM, "--json")
+    assert code == 7
+    assert json.loads(err)["error"]["code"] == "unsupported_release"
+
+
 def test_catalog_sync_and_import(
     empty_cli: Cli, bucket: FixtureBucket, tmp_path: Path
 ) -> None:

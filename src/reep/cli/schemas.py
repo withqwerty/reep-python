@@ -6,7 +6,13 @@ from typing import Any
 
 from reep.cli.output import SCHEMA_VERSION
 from reep.dbsync._plan import OUTCOMES
-from reep.models import ENTITY_TYPES, REEP_ID_PATTERN, IdStatus, ResolutionStatus
+from reep.models import (
+    ENTITY_TYPES,
+    REEP_ID_PATTERN,
+    IdOutcome,
+    IdStatus,
+    ResolutionStatus,
+)
 
 __all__ = ["COMMANDS", "envelope_schema", "error_schema"]
 
@@ -65,6 +71,16 @@ ID_STATE = _object(
         "reason": _OPT_STR,
         "entity_type": {"enum": [*ENTITY_TYPES, None]},
         "label": _OPT_STR,
+        "release_stamp": _OPT_STR,
+    }
+)
+
+ID_HISTORY_ENTRY = _object(
+    {
+        "reep_id": _REEP_ID,
+        "outcome": {"enum": [o.value for o in IdOutcome]},
+        "successor_id": _OPT_REEP_ID,
+        "effective_date": {"type": "string", "format": "date"},
         "release_stamp": _OPT_STR,
     }
 )
@@ -208,6 +224,7 @@ COMMANDS: dict[str, dict[str, Any]] = {
     "translate": _one_or_many(TRANSLATION),
     "search": _many(ENTITY_MATCH),
     "show": _one_or_many(ENTITY),
+    "history": _many(ID_HISTORY_ENTRY),
     "catalog sync": SYNC_RESULT,
     "catalog import": SYNC_RESULT,
     "auth status": AUTH_STATUS,

@@ -60,6 +60,28 @@ found), or the release can withdraw it.
 reep never writes an empty string as an ID. A release with a redirect reason that
 this version does not know stops with `UnsupportedReleaseError`.
 
+## ID history
+
+`history` says what happened to a Reep ID and when. Releases from register 6 on
+publish it as the `id_history` table; the API serves it at
+`/entities/{id}/history`. Each entry has:
+
+| Field | Meaning |
+|---|---|
+| `outcome` | `merged`: the ID merged into another. `split`: some of its provider IDs now belong to a new ID; the ID stays. `retired`: the ID was withdrawn with no survivor; it is not reused. |
+| `successor_id` | For `merged`, the ID it merged into at the time (use `current` for where it points now). For `split`, the new ID. Empty for `retired`. |
+| `effective_date` | The UTC day on which Reep accepted the fact. |
+
+The history is of the ID you ask for; redirects are not followed. It is append-only:
+an entry once published does not change. A split into two new IDs is two entries.
+The history has no reasons, reporters or provider claims. `current` reports an ID
+that has a `retired` entry and no entity as `retired`.
+
+```python
+for entry in reg.history("rp53af22bbeaa667"):
+    print(entry.effective_date, entry.outcome, entry.successor_id)
+```
+
 ## Bridge metadata
 
 Each bridge (provider ID to Reep ID) carries two columns from the local catalogue:
@@ -87,7 +109,7 @@ with its SHA-256.
 
 | Profile | Tables | Use |
 |---|---|---|
-| `slim` | bridges, entities, redirects | Every lookup. About 230 MB to download. |
+| `slim` | bridges, entities, redirects, and the ID history when the release has one | Every lookup. About 230 MB to download. |
 | `slim` with aliases | the above and aliases | Better name search. |
 | `full` | every CSV table | Relationships, per-type tables and overlays. |
 

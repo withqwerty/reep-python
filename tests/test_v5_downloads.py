@@ -184,7 +184,7 @@ def test_shipped_file_with_an_unknown_register_version_is_refused(
     path = v5.root / "reep-register.duckdb"
     with duckdb.connect(str(path)) as con:
         con.execute(
-            "UPDATE release_metadata SET value = 'reep-public-register/6' "
+            "UPDATE release_metadata SET value = 'reep-public-register/7' "
             "WHERE key = 'schema_version'"
         )
     with pytest.raises(UnsupportedReleaseError, match="cannot read") as caught:

@@ -122,6 +122,9 @@ res.release_stamp                         # "20261005T180536Z"
 reg.current("rp9f56e8195ab573")           # -> IdState for a stored Reep ID:
                                           #    ACTIVE, RETIRED, REDIRECTED (survivor),
                                           #    WITHDRAWN (reason), or UNKNOWN
+reg.history("rp9f56e8195ab573")           # -> list[IdHistoryEntry]: outcome (MERGED,
+                                          #    SPLIT, RETIRED), successor_id,
+                                          #    effective_date; register 6 on
 reg.translate(pid, to="fbref")            # -> Translation (resolution, targets: Bridge)
 reg.entity("rp4ef85015b8b5d6")            # -> Entity (type, status, label, bridges)
 reg.search("Cole Palmer", entity_type="player", limit=10)   # -> list[EntityMatch]
@@ -242,6 +245,35 @@ on the first search. The file has no matches. A shipped file that names another
 an unknown inventory is refused the same way. Register 5 publishes no change
 feed, so replay is unavailable and sync takes a snapshot.
 
+### Register 6 layout and forward tolerance
+
+`reep-public-register/6` (T19) is register 5 plus one table,
+`id_history(reep_id, outcome, successor_id, effective_date)`, all `VARCHAR`: what
+happened to a Reep ID that a release published. `outcome` is `merged`, `split` or
+`retired`; `successor_id` is the direct survivor of a merge, the new ID of a split,
+and empty for a retirement; `effective_date` is the UTC day (`YYYY-MM-DD`) on which
+the identity log accepted the fact. The producer manifest counts it as
+`id_history_count`. The store checks the outcome list, that a successor is present
+exactly when the outcome is not `retired`, the date and that the key
+`(reep_id, outcome, successor_id)` is unique; any failure refuses the release. The
+slim profile carries `id_history` when the release has it.
+
+Register 6 is read with forward tolerance, so that a later additive change to the
+public schema (WIT-4435's lifecycle marker, WIT-4511's provider-ID status) does not
+break installed SDKs:
+
+- A descriptor may list added tables, each as `<name>.parquet` and
+  `<name>.csv.gz`; `schema.json` and a shipped file may hold added tables. The SDK
+  reads none of them.
+- A known table may have added columns after its known columns. The SDK reads only
+  the known columns.
+- A missing known table, a removed, renamed, reordered or retyped known column, an
+  unknown outcome, or a `schema_version` other than `reep-public-register/6` is
+  still refused. An additive change keeps the version; any other change to the
+  public layout needs a new version and a new SDK release.
+
+Register 5 stays exact. Register 6 publishes no change feed either.
+
 ## 7. Agent contract (CLI and MCP)
 
 The CLI is designed for people and for AI agents that act for them. The contract below is
@@ -301,12 +333,17 @@ Errors go to stderr. With `--json`, the error is a JSON object:
   `(provider, namespace)` pair in the release with counts; `reep status` shows the
   local catalogue, its stamp, its age and the backend in use.
 - `--help` on each command includes worked examples.
+- `reep history <reep_id>` (and the MCP `history` tool) returns the ID's history as
+  a list, `data` of `IdHistoryEntry` objects. An ID that the release knows with no
+  history gives an empty list and exit 0; an ID it does not know gives
+  `not_found` and exit 3; a release before register 6 gives `unsupported_release`
+  and exit 7.
 
 ### MCP server (U5)
 
 `reep mcp` starts a stdio MCP server (extra `reep[mcp]`). It exposes read-only tools
-with `readOnlyHint`: `resolve`, `translate`, `search`, `entity`, `current`, `providers`
-and `status`. Results use the same envelope and limits as `--json`. Database sync is not
+with `readOnlyHint`: `resolve`, `translate`, `search`, `entity`, `current`, `history`,
+`providers` and `status`. Results use the same envelope and limits as `--json`. Database sync is not
 exposed over MCP.
 
 ### Environment variables

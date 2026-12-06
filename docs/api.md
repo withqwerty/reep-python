@@ -133,6 +133,13 @@ Needs the `mcp` extra; see [](agents.md).
    :members:
    :undoc-members:
 
+.. autoclass:: reep.IdHistoryEntry
+   :members: to_dict
+
+.. autoclass:: reep.IdOutcome
+   :members:
+   :undoc-members:
+
 .. autoclass:: reep.Bridge
    :members: to_dict
 

@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from reep.models import (
         Entity,
         EntityMatch,
+        IdHistoryEntry,
         IdState,
         ProviderId,
         ProviderNamespace,
@@ -72,6 +73,15 @@ class Backend(Protocol):
 
     def entity(self, reep_id: str, *, follow_redirects: bool = True) -> Entity | None:
         """Return an entity with its bridges, or ``None`` if the release lacks it."""
+        ...
+
+    def history(self, reep_id: str) -> list[IdHistoryEntry]:
+        """Return the public history of a Reep ID, oldest first.
+
+        Raises:
+            NotFoundError: If the release does not know the ID at all.
+            UnsupportedReleaseError: If the release publishes no ID history.
+        """
         ...
 
     def search(

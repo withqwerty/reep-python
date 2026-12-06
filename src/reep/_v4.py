@@ -6,9 +6,12 @@ import hashlib
 import json
 import re
 from datetime import date, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from reep.errors import ChecksumMismatchError, UnsupportedReleaseError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 SCHEMA = "reep-public-release/v4"
 SELECTOR = "reep-public-selection/v1"
@@ -168,14 +171,14 @@ def selection(value: object) -> dict[str, Any]:
 def descriptor(
     value: object,
     selected: dict[str, Any] | None = None,
-    inventories: tuple[frozenset[str], ...] = (FILES,),
+    accepts: Callable[[frozenset[str]], bool] = FILES.__eq__,
 ) -> dict[str, Any]:
     """Validate the actual site publisher's immutable downloads descriptor.
 
     Args:
         value: The parsed ``release.json``.
         selected: The selector that named this descriptor, if any.
-        inventories: The exact file inventories that this reader accepts.
+        accepts: Whether this reader accepts a file inventory.
 
     Returns:
         The descriptor.
@@ -236,7 +239,7 @@ def descriptor(
             "selector/descriptor identity mismatch",
         )
     need(isinstance(result["files"], dict), "public file inventory")
-    if frozenset(result["files"]) not in inventories:
+    if not accepts(frozenset(result["files"])):
         raise UnsupportedReleaseError(
             f"Release {result['stamp']} uses a file layout that this version of "
             "reep cannot read.",

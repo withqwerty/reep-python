@@ -44,6 +44,7 @@ TOOLS = (
     "translate",
     "translate_many",
     "current",
+    "history",
     "entity",
     "search",
     "providers",
@@ -60,6 +61,7 @@ provider IDs. Rules:
 2. Check data.status before you use data.reep_id: found, not_found, ambiguous or
    withdrawn.
 3. A stored Reep ID can merge into another or be withdrawn: use the current tool.
+   The history tool says what happened to an ID (merged, split, retired) and when.
 4. Use search only to find candidates for a person to confirm. Names are not unique,
    and the register has no dates of birth.
 5. Do not guess IDs. When a lookup finds nothing, say so.
@@ -237,6 +239,20 @@ def create_server(
             reep_id: The Reep ID, for example "rp53af22bbeaa667".
         """
         return run("current", lambda reg: reg.current(reep_id))
+
+    @server.tool(title="Show the history of a Reep ID", annotations=annotations)
+    def history(reep_id: str) -> dict[str, Any]:
+        """Return what happened to a Reep ID, oldest first.
+
+        Each entry has an outcome (merged, split or retired), a successor_id (the
+        ID it merged into, or the new ID that took part of a split; null when
+        retired) and the effective_date (UTC day). Redirects are not followed; use
+        the current tool for the ID to store now.
+
+        Args:
+            reep_id: The Reep ID, for example "rp53af22bbeaa667".
+        """
+        return run("history", lambda reg: reg.history(reep_id))
 
     @server.tool(title="Show an entity", annotations=annotations)
     def entity(reep_id: str) -> dict[str, Any]:

@@ -28,6 +28,7 @@ from reep.models import (
     ENTITY_TYPES,
     Entity,
     EntityMatch,
+    IdHistoryEntry,
     IdState,
     ProviderId,
     ProviderNamespace,
@@ -413,6 +414,30 @@ class Register:
                 hint="Use current() to check whether the ID was withdrawn.",
             )
         return found
+
+    def history(self, reep_id: str) -> list[IdHistoryEntry]:
+        """Return the public history of a Reep ID, oldest first.
+
+        Each entry says what happened to the ID: it merged into another ID, it was
+        split (some of its provider IDs now belong to a new ID), or it was retired
+        (withdrawn, with no survivor), with the UTC day of the fact. The history is
+        of the ID asked for: redirects are not followed. An ID that the release
+        knows with nothing to report has an empty history.
+
+        Args:
+            reep_id: The Reep ID.
+
+        Returns:
+            The entries.
+
+        Raises:
+            InvalidReepIdError: If the value is not a Reep ID.
+            NotFoundError: If the release has no entity, redirect or history for
+                the ID.
+            UnsupportedReleaseError: If the release publishes no ID history (it is
+                published from register 6 on).
+        """
+        return self._backend.history(validate_reep_id(reep_id))
 
     def entities_many(
         self, reep_ids: Iterable[str], *, follow_redirects: bool = True

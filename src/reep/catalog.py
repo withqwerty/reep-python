@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from reep import _historical_v4, _store, _v4, _v5, changelog
+from reep import _historical_v4, _layouts, _store, _v4, changelog
 from reep._version import __version__
 from reep.config import Settings
 from reep.errors import (
@@ -221,6 +221,9 @@ def profile_tables(
             and (entry.role in _TABLE_ROLES or entry.role is None)
         ]
     tables = list(_store.SLIM_TABLES)
+    # history() and current() read the ID history wherever the release has one.
+    if manifest.table_file("id_history") is not None:
+        tables.append("id_history")
     if with_aliases and manifest.unpublished_lifecycle:
         tables.extend(["provider_aliases", "overlay_aliases"])
     elif with_aliases and manifest.table_file("aliases") is not None:
@@ -412,8 +415,8 @@ def _replay_blocker(
     """Return why a replay is not possible, or ``None`` when it is."""
     if target.layout == _historical_v4.LAYOUT:
         return "v4 download replay is unavailable"
-    if target.schema_version == _v5.SCHEMA:
-        return "register 5 releases publish no change feed"
+    if (layout := _layouts.get(target.schema_version)) is not None:
+        return f"{layout.label} releases publish no change feed"
     if before is None:
         return "there is no local catalogue"
     if before.stamp is None:
@@ -506,11 +509,11 @@ def import_release(
                     "v4 import requires the bound manifest.json."
                 )
             manifest = with_source_manifest(manifest, raw_manifest.read_bytes())
-            if manifest.schema_version == _v5.SCHEMA:
+            if (layout := _layouts.get(manifest.schema_version)) is not None:
                 schema = source / "schema.json"
                 if not schema.is_file() or schema.stat().st_size > _v4.METADATA_LIMIT:
                     raise UnsupportedReleaseError(
-                        "Register 5 import requires the bound schema.json."
+                        f"A {layout.label} import requires the bound schema.json."
                     )
                 bind_register_schema(manifest, schema.read_bytes())
         if stamp is not None and manifest.stamp != stamp:
@@ -620,7 +623,7 @@ def _manifest_metadata(manifest: ReleaseManifest | None) -> dict[str, str]:
         if manifest.identity_sha256
         else {}
     )
-    if manifest.schema_version in (_v4.SCHEMA, _v5.SCHEMA):
+    if manifest.schema_version == _v4.SCHEMA or _layouts.get(manifest.schema_version):
         source = manifest.raw["source"]
         result.update(
             {

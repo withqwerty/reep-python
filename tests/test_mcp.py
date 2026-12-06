@@ -227,3 +227,18 @@ async def test_stdio_server(store_s1: Settings) -> None:
         )
     doc = _ok(result, "resolve")
     assert doc["data"]["reep_id"] == PALMER
+
+
+async def test_history(tmp_path: Path, store_s1: Settings) -> None:
+    from tests.support.v5_release import OLD
+    from tests.support.v6_release import TEAM, V6Bucket
+
+    shipped = V6Bucket(tmp_path / "release").root / "reep-register.duckdb"
+    with Register.local(shipped) as reg:
+        server = create_server(lambda: reg, settings=store_s1)
+        doc = _ok(await _call(server, "history", reep_id=OLD), "history")
+        assert [(e["outcome"], e["successor_id"]) for e in doc["data"]] == [
+            ("merged", TEAM)
+        ]
+        message = _error(await _call(server, "history", reep_id="rt0123456789abcd"))
+        assert "not_found:" in message

@@ -14,7 +14,7 @@ from typing import Any
 import duckdb
 import httpx
 
-from reep import _v4, _v5
+from reep import _layouts, _v4
 from reep.release import ReleaseClient
 from tests.support.v4_release import encode, sha, unpack
 
@@ -31,6 +31,8 @@ OLD = "rt00000000000000"
 class V5Bucket:
     descriptor: dict[str, Any]
     selected: dict[str, Any]
+    #: The register layout this bucket publishes.
+    layout: _layouts.RegisterLayout = _layouts.V5
 
     def __init__(self, root: Path, *, redirect_to: str | None = None) -> None:
         unpack(root)
@@ -42,10 +44,10 @@ class V5Bucket:
 
     def _narrow(self, redirect_to: str | None) -> None:
         """Rewrite every table in the register 5 columns and drop the v4 extras."""
-        for name in _v4.FILES - _v5.FILES:
+        for name in _v4.FILES - self.layout.files:
             (self.root / name).unlink(missing_ok=True)
-        for table in _v5.TABLES:
-            cols = ", ".join(_v5.COLUMNS[table])
+        for table in _layouts.V5.tables:
+            cols = ", ".join(_layouts.V5.columns[table])
             source = self.root / f"{table}.csv.gz"
             query = (
                 f"SELECT {cols} FROM read_csv('{source}', header = true, "
@@ -64,11 +66,15 @@ class V5Bucket:
         (self.root / "schema.json").write_bytes(REAL_SCHEMA.read_bytes())
         (self.root / "LICENSE.txt").write_text("CC0-1.0\n")
 
+    def table_names(self) -> list[str]:
+        """Return every table that the bucket publishes."""
+        return list(self.layout.tables)
+
     def write_duckdb(self, stamp: str) -> None:
         path = self.root / "reep-register.duckdb"
         path.unlink(missing_ok=True)
         with duckdb.connect(str(path)) as con:
-            for table in _v5.TABLES:
+            for table in self.table_names():
                 con.execute(
                     f"CREATE TABLE {table} AS SELECT * FROM read_csv(?, "
                     "header = true, all_varchar = true)",
@@ -80,7 +86,7 @@ class V5Bucket:
                 [
                     ("generated_at", "2026-11-23T01:37:04+00:00"),
                     ("licence", "CC0-1.0"),
-                    ("schema_version", _v5.SCHEMA),
+                    ("schema_version", self.layout.schema),
                     ("source_generation_id", "synthetic-sdk-fixture"),
                     ("source_stamp", stamp),
                 ],
@@ -92,7 +98,7 @@ class V5Bucket:
         source = json.loads((self.root / "manifest.json").read_text())
         source["release_tag"] = stamp
         source["release_date"] = stamp.split(".")[0]
-        for table, key in _v5.COUNT_KEYS.items():
+        for table, key in self.layout.count_keys.items():
             with duckdb.connect(":memory:") as con:
                 row = con.execute(
                     "SELECT count(*) FROM read_parquet(?)",
@@ -100,15 +106,18 @@ class V5Bucket:
                 ).fetchone()
             assert row is not None
             source[key] = int(row[0])
+        inventory = self.layout.files | {
+            f"{t}.{ext}" for t in self.table_names() for ext in ("parquet", "csv.gz")
+        }
         source["checksums_sha256"] = {
             name: sha((self.root / name).read_bytes())
             for name in sorted(
-                _v5.FILES - {"manifest.json", "latest.json", "upkeep_ledger.json"}
+                inventory - {"manifest.json", "latest.json", "upkeep_ledger.json"}
             )
         }
         (self.root / "manifest.json").write_bytes(encode(source))
         files = {}
-        for name in sorted(_v5.FILES):
+        for name in sorted(inventory):
             raw = (self.root / name).read_bytes()
             key = f"releases/{stamp}/objects/synthetic-contract/{name}"
             self.objects[key] = raw

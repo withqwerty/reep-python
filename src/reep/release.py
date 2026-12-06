@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Self, TypeAlias
 
 import httpx
 
-from reep import _historical_v4, _v4, _v5
+from reep import _historical_v4, _layouts, _v4
 from reep._version import USER_AGENT
 from reep.config import DEFAULT_RELEASES_URL
 from reep.errors import (
@@ -51,12 +51,13 @@ logger = logging.getLogger(__name__)
 #: Manifest versions that this version of reep can read.
 SUPPORTED_MANIFEST_VERSIONS = frozenset({1, 4})
 #: Release schema versions that this version of reep can read.
-SUPPORTED_SCHEMA_VERSIONS = frozenset({"bridge-register-v1", _v4.SCHEMA, _v5.SCHEMA})
+SUPPORTED_SCHEMA_VERSIONS = frozenset(
+    {"bridge-register-v1", _v4.SCHEMA, *_layouts.LAYOUTS}
+)
 
 _LATEST_SCHEMA = "reep-public-release-latest-v1"
 #: Register layouts published through the v4 download descriptor.
-_DOWNLOAD_SCHEMAS = frozenset({_v4.SCHEMA, _v5.SCHEMA})
-_INVENTORIES = (_v4.FILES, _v5.FILES)
+_DOWNLOAD_SCHEMAS = frozenset({_v4.SCHEMA, *_layouts.LAYOUTS})
 _STAMP = re.compile(r"^\d{8}T\d{6}Z$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -208,7 +209,7 @@ class ReleaseManifest:
         if not isinstance(data, dict):
             raise UnsupportedReleaseError("release.json is not a JSON object.")
         if data.get("schema") == _v4.SCHEMA:
-            parsed = _v4.descriptor(data, inventories=_INVENTORIES)
+            parsed = _v4.descriptor(data, accepts=_accepts_inventory)
             return cls(
                 stamp=parsed["stamp"],
                 schema_version=_download_schema(parsed),
@@ -304,8 +305,8 @@ class ReleaseManifest:
         """Return the names of the CSV tables in the release."""
         if self.schema_version == _v4.SCHEMA:
             return tuple(sorted(_v4.TABLES))
-        if self.schema_version == _v5.SCHEMA:
-            return tuple(sorted(_v5.TABLES))
+        if (layout := _layouts.get(self.schema_version)) is not None:
+            return tuple(sorted(layout.tables))
         if self.layout == _historical_v4.LAYOUT:
             return tuple(sorted(_historical_v4.TABLES))
         names = [
@@ -524,7 +525,7 @@ class ReleaseClient:
             parsed = _v4.descriptor(
                 dict(manifest.raw),
                 pointer.selection if pointer else None,
-                inventories=_INVENTORIES,
+                accepts=_accepts_inventory,
             )
             if pointer is not None and pointer.selection is None:
                 raise UnsupportedReleaseError(
@@ -533,7 +534,7 @@ class ReleaseClient:
             ref = parsed["files"]["manifest.json"]
             raw = self._get_bytes(ref["key"], max_bytes=_v4.METADATA_LIMIT)
             manifest = with_source_manifest(manifest, raw)
-            if manifest.schema_version == _v5.SCHEMA:
+            if _layouts.get(manifest.schema_version) is not None:
                 ref = parsed["files"]["schema.json"]
                 bind_register_schema(
                     manifest, self._get_bytes(ref["key"], max_bytes=_v4.METADATA_LIMIT)
@@ -735,15 +736,17 @@ def with_source_manifest(manifest: ReleaseManifest, raw: bytes) -> ReleaseManife
     if manifest.layout == _historical_v4.LAYOUT:
         _historical_v4.source_counts(raw, dict(manifest.raw))
         return manifest
-    count_keys = (
-        _v5.COUNT_KEYS if manifest.schema_version == _v5.SCHEMA else _v4.COUNT_KEYS
-    )
+    layout = _layouts.get(manifest.schema_version)
+    count_keys = _v4.COUNT_KEYS if layout is None else dict(layout.count_keys)
     counts = _v4.source_counts(raw, dict(manifest.raw), count_keys)
+    # A table that a tolerant layout adds has no known count; its bytes are still
+    # bound by the descriptor's SHA-256 and size.
     return replace(
         manifest,
         files={
-            name: replace(entry, rows=counts[name.removesuffix(".csv.gz")])
-            if name.endswith(".csv.gz")
+            name: replace(entry, rows=counts[table])
+            if (table := name.removesuffix(".csv.gz")) in counts
+            and name.endswith(".csv.gz")
             else entry
             for name, entry in manifest.files.items()
         },
@@ -751,10 +754,10 @@ def with_source_manifest(manifest: ReleaseManifest, raw: bytes) -> ReleaseManife
 
 
 def bind_register_schema(manifest: ReleaseManifest, raw: bytes) -> None:
-    """Check a register 5 release's ``schema.json`` against its descriptor.
+    """Check a register release's ``schema.json`` against its descriptor.
 
     Args:
-        manifest: The register 5 release manifest.
+        manifest: The register 5 or later release manifest.
         raw: The bytes of ``schema.json``.
 
     Raises:
@@ -762,9 +765,20 @@ def bind_register_schema(manifest: ReleaseManifest, raw: bytes) -> None:
         UnsupportedReleaseError: If the schema differs from the layout this
             version of reep reads.
     """
-    _v5.schema_document(raw, dict(manifest.raw)["files"]["schema.json"])
+    layout = _layouts.get(manifest.schema_version)
+    if layout is None:
+        raise UnsupportedReleaseError(
+            f"Release {manifest.stamp} publishes no register schema."
+        )
+    layout.schema_document(raw, dict(manifest.raw)["files"]["schema.json"])
+
+
+def _accepts_inventory(files: frozenset[str]) -> bool:
+    """Whether a v4 download descriptor's inventory is one this reader knows."""
+    return files == _v4.FILES or _layouts.for_inventory(files) is not None
 
 
 def _download_schema(descriptor: Mapping[str, Any]) -> str:
     """Name the register layout that a v4 download descriptor's inventory carries."""
-    return _v5.SCHEMA if frozenset(descriptor["files"]) == _v5.FILES else _v4.SCHEMA
+    layout = _layouts.for_inventory(frozenset(descriptor["files"]))
+    return _v4.SCHEMA if layout is None else layout.schema

@@ -7,19 +7,22 @@ so several processes can read it at the same time.
 
 from __future__ import annotations
 
+import datetime
 import logging
 import unicodedata
 from typing import TYPE_CHECKING, Any
 
-from reep import _historical_v4, _store, _v4, _v4_store, _v5
+from reep import _historical_v4, _layouts, _store, _v4, _v4_store
 from reep.backends.base import resolution_from_states
-from reep.errors import CatalogMissingError, UnsupportedReleaseError
+from reep.errors import CatalogMissingError, NotFoundError, UnsupportedReleaseError
 from reep.models import (
     ENTITY_TYPE_BY_LETTER,
     WITHDRAWN_REASONS,
     Bridge,
     Entity,
     EntityMatch,
+    IdHistoryEntry,
+    IdOutcome,
     IdState,
     IdStatus,
     ProviderId,
@@ -98,6 +101,26 @@ LEFT JOIN entities e ON e.reep_id = q.reep_id
 LEFT JOIN redirects r ON r.from_id = q.reep_id
 """
 
+_HISTORY = """
+SELECT reep_id, outcome, nullif(successor_id, ''), effective_date
+FROM id_history
+WHERE reep_id = $id
+ORDER BY effective_date, outcome, successor_id
+"""
+
+_KNOWN_ID = """
+SELECT (SELECT count(*) FROM entities WHERE reep_id = $id)
+     + (SELECT count(*) FROM redirects WHERE from_id = $id)
+"""
+
+_RETIRED = """
+WITH q AS (SELECT DISTINCT unnest($ids) AS reep_id)
+SELECT DISTINCT h.reep_id
+FROM q
+JOIN id_history h ON h.reep_id = q.reep_id
+WHERE h.outcome = 'retired'
+"""
+
 _IDS_FOR_PAIR = """
 WITH q AS (SELECT DISTINCT unnest($ids) AS external_id)
 SELECT q.external_id, b.reep_id
@@ -142,10 +165,11 @@ class LocalBackend:
         self._meta = _store.read_metadata(self._con)
         self._search_pending = False
         schema = self._meta.get(_store.META_SCHEMA)
+        register = _layouts.get(schema)
         if (
             schema is not None
             and schema.startswith(_REGISTER_FAMILY)
-            and schema != _v5.SCHEMA
+            and register is None
         ):
             self._con.close()
             raise UnsupportedReleaseError(
@@ -154,10 +178,10 @@ class LocalBackend:
                 hint="Upgrade the reep package: pip install --upgrade reep",
             )
         self._historical = self._meta.get(_store.META_LAYOUT) == _historical_v4.LAYOUT
-        self._v4 = schema in (_v4.SCHEMA, _v5.SCHEMA) or self._historical
-        if schema == _v5.SCHEMA and _store.META_SOURCE not in self._meta:
+        self._v4 = schema == _v4.SCHEMA or register is not None or self._historical
+        if register is not None and _store.META_SOURCE not in self._meta:
             try:
-                self._bind_shipped_v5()
+                self._bind_shipped_register(register)
             except Exception:
                 self._con.close()
                 raise
@@ -217,31 +241,37 @@ class LocalBackend:
         self._v4 = True
         self._historical = historical
 
-    def _bind_shipped_v5(self) -> None:
-        """Adapt a shipped register 5 file in memory; never write to the release."""
-        if self._tables != _v5.SHIPPED_TABLES:
+    def _bind_shipped_register(self, register: _layouts.RegisterLayout) -> None:
+        """Adapt a shipped register file in memory; never write to the release.
+
+        A tolerant layout ignores tables it does not know and reads only the
+        known columns of the tables it does.
+        """
+        if not register.accepts_shipped(self._tables):
             raise UnsupportedReleaseError(
-                "Shipped register 5 table inventory differs from its contract."
+                f"Shipped {register.label} table inventory differs from its contract."
             )
-        for table in sorted(self._tables):
-            _v5.validate_columns(table, _store.table_columns(self._con, table))
+        for table in sorted(register.shipped_tables):
+            register.validate_columns(table, _store.table_columns(self._con, table))
         self._con.close()
         import duckdb
 
         self._con = duckdb.connect(":memory:")
         path = str(self.path.resolve()).replace("'", "''")
         self._con.execute(f"ATTACH '{path}' AS downloaded (READ_ONLY)")
-        for table in _v5.TABLES:
+        for table in register.tables:
             self._con.execute(
                 f"CREATE VIEW {table} AS "
-                + _v5.projection(table, f"downloaded.main.{table}")
+                + register.projection(table, f"downloaded.main.{table}")
             )
         _v4_store.check_content(self._con, redirect_reasons=False)
+        if register.has_history:
+            _layouts.check_history(self._con)
         self._con.execute(
-            "CREATE VIEW aliases AS " + _v4_store.aliases_query(set(_v5.TABLES))
+            "CREATE VIEW aliases AS " + _v4_store.aliases_query(set(register.tables))
         )
         # The release ships no entity_search table; search builds it on first use.
-        self._tables = set(_v5.TABLES) | {"aliases", "entity_search"}
+        self._tables = set(register.tables) | {"aliases", "entity_search"}
         self._meta = {
             **self._meta,
             "publication_identity": "unverified_local_file",
@@ -250,7 +280,7 @@ class LocalBackend:
         self._search_pending = True
 
     def _ensure_search(self) -> None:
-        """Build the search table of a shipped register 5 file, once."""
+        """Build the search table of a shipped register file, once."""
         if self._search_pending:
             _store.build_entity_search(self._con)
             self._search_pending = False
@@ -788,6 +818,44 @@ class LocalBackend:
         stripped = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
         return " ".join(stripped.split())
 
+    def history(self, reep_id: str) -> list[IdHistoryEntry]:
+        """Return the public history of a Reep ID, oldest first.
+
+        Args:
+            reep_id: A valid Reep ID.
+
+        Returns:
+            The entries; empty for an ID that the release knows with no history.
+
+        Raises:
+            NotFoundError: If the release has no entity, redirect or history for
+                the ID.
+            UnsupportedReleaseError: If the release publishes no ID history.
+        """
+        if "id_history" not in self._tables:
+            raise UnsupportedReleaseError(
+                "This release publishes no ID history.",
+                hint="The ID history is published from register 6 on. Run "
+                "'reep catalog sync' for a newer release, or use the API.",
+            )
+        stamp = self.stamp
+        entries = [
+            IdHistoryEntry(
+                reep_id=str(rid),
+                outcome=IdOutcome(str(outcome)),
+                successor_id=None if successor is None else str(successor),
+                effective_date=datetime.date.fromisoformat(str(day)),
+                release_stamp=stamp,
+            )
+            for rid, outcome, successor, day in self._query(_HISTORY, {"id": reep_id})
+        ]
+        if not entries and not self._query(_KNOWN_ID, {"id": reep_id})[0][0]:
+            raise NotFoundError(
+                f"The release has no entity, redirect or history for {reep_id}.",
+                hint="Check the ID, or use current() to see its state.",
+            )
+        return entries
+
     def _states(self, reep_ids: set[str]) -> dict[str, IdState]:
         """Return the state of each ID, following merge redirects to the survivor."""
         raw = self._raw_states(reep_ids)
@@ -795,6 +863,18 @@ class LocalBackend:
         out: dict[str, IdState] = {}
         for rid in reep_ids:
             out[rid] = self._final_state(rid, raw, stamp)
+        unknown = [r for r, s in out.items() if s.status is IdStatus.UNKNOWN]
+        if unknown and "id_history" in self._tables:
+            # A retired ID has no entity row; its history names it (register 6).
+            for (rid,) in self._query(_RETIRED, {"ids": sorted(unknown)}):
+                out[str(rid)] = IdState(
+                    reep_id=str(rid),
+                    status=IdStatus.RETIRED,
+                    current_id=str(rid),
+                    current_status="retired",
+                    entity_type=out[str(rid)].entity_type,
+                    release_stamp=stamp,
+                )
         return out
 
     def _raw_states(

@@ -41,6 +41,7 @@ from reep.errors import (
 from reep.models import (
     ENTITY_TYPES,
     Entity,
+    IdHistoryEntry,
     IdState,
     ProviderId,
     Resolution,
@@ -686,6 +687,50 @@ def show(
     return EXIT_OK
 
 
+def _history_table(entries: Sequence[IdHistoryEntry]) -> str:
+    return render_table(
+        [
+            {
+                "date": e.effective_date.isoformat(),
+                "outcome": e.outcome.value,
+                "successor": e.successor_id or "",
+            }
+            for e in entries
+        ],
+        [("date", "DATE"), ("outcome", "OUTCOME"), ("successor", "SUCCESSOR ID")],
+    )
+
+
+@cli.command()
+@click.argument("reep_id")
+@output_options
+@backend_options
+def history(
+    reep_id: str, fmt: str | None, use_api: bool | None, db: Path | None
+) -> int:
+    """Show what happened to a Reep ID: merged, split or retired, and when.
+
+    The history is of the ID itself: redirects are not followed. An ID with
+    nothing to report prints an empty list. Exit code 3 when the release does not
+    know the ID. Use 'reep current' for the ID to store now.
+
+    \b
+    Examples:
+      reep history rp53af22bbeaa667
+      reep history rc00cfa6784c6c23 --json
+    """
+    out = Output("history", fmt or "table")
+    with open_register(_settings(), use_api=use_api, db=db) as reg:
+        entries = reg.history(reep_id)
+        text = (
+            _history_table(entries)
+            if entries
+            else f"{reep_id}: no merges, splits or retirements."
+        )
+        _emit(out, reg, entries, text)
+    return EXIT_OK
+
+
 # -- catalog -------------------------------------------------------------------
 
 
@@ -1257,7 +1302,7 @@ def review_command(
 def mcp_command(use_api: bool | None, db: Path | None) -> int:
     """Serve read-only Reep lookups to AI agents over MCP (stdio).
 
-    The tools are resolve, translate, current, entity, search, providers and
+    The tools are resolve, translate, current, history, entity, search, providers and
     status. Each returns the same envelope as --json. Needs the mcp extra:
     pip install 'reep[mcp]'.
 

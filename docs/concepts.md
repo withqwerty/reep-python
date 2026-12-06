@@ -69,13 +69,13 @@ publish it as the `id_history` table; the API serves it at
 | Field | Meaning |
 |---|---|
 | `outcome` | `merged`: the ID merged into another. `split`: some of its provider IDs now belong to a new ID; the ID stays. `retired`: the ID was withdrawn with no survivor; it is not reused. |
-| `successor_id` | For `merged`, the ID it merged into at the time (use `current` for where it points now). For `split`, the new ID. Empty for `retired`. |
+| `successor_id` | For `merged`, the ID it merged into at the time (use `current` for where it points now). For `split`, the new ID. `None` (JSON `null`) for `retired`. |
 | `effective_date` | The UTC day on which Reep accepted the fact. |
 
 The history is of the ID you ask for; redirects are not followed. It is append-only:
 an entry once published does not change. A split into two new IDs is two entries.
-The history has no reasons, reporters or provider claims. `current` reports an ID
-that has a `retired` entry and no entity as `retired`.
+The history has no reasons, reporters or provider claims. `current` does not read
+it: an ID that was retired and has no entity is `unknown` to `current`.
 
 ```python
 for entry in reg.history("rp53af22bbeaa667"):

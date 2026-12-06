@@ -113,14 +113,6 @@ SELECT (SELECT count(*) FROM entities WHERE reep_id = $id)
      + (SELECT count(*) FROM redirects WHERE from_id = $id)
 """
 
-_RETIRED = """
-WITH q AS (SELECT DISTINCT unnest($ids) AS reep_id)
-SELECT DISTINCT h.reep_id
-FROM q
-JOIN id_history h ON h.reep_id = q.reep_id
-WHERE h.outcome = 'retired'
-"""
-
 _IDS_FOR_PAIR = """
 WITH q AS (SELECT DISTINCT unnest($ids) AS external_id)
 SELECT q.external_id, b.reep_id
@@ -863,18 +855,6 @@ class LocalBackend:
         out: dict[str, IdState] = {}
         for rid in reep_ids:
             out[rid] = self._final_state(rid, raw, stamp)
-        unknown = [r for r, s in out.items() if s.status is IdStatus.UNKNOWN]
-        if unknown and "id_history" in self._tables:
-            # A retired ID has no entity row; its history names it (register 6).
-            for (rid,) in self._query(_RETIRED, {"ids": sorted(unknown)}):
-                out[str(rid)] = IdState(
-                    reep_id=str(rid),
-                    status=IdStatus.RETIRED,
-                    current_id=str(rid),
-                    current_status="retired",
-                    entity_type=out[str(rid)].entity_type,
-                    release_stamp=stamp,
-                )
         return out
 
     def _raw_states(

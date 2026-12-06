@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
 import time
 from typing import TYPE_CHECKING, Any, cast
 
@@ -74,6 +75,7 @@ _RETRY_STATUSES = frozenset({429, 502, 503, 504})
 _MAX_REDIRECT_HOPS = 8
 # Entity states that end a redirect chain; any other state has no current ID.
 _LIVE = frozenset({"active", "retired"})
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _ARGUMENT_ERRORS = frozenset(
     {
         "invalid_search_query",
@@ -616,7 +618,7 @@ class ApiBackend:
             )
         body = self._json(response)
         rows = body.get("history")
-        if not isinstance(rows, list):
+        if not isinstance(rows, list) or body.get("reep_id", reep_id) != reep_id:
             raise ApiError(
                 "The API returned an unexpected history response.",
                 status=response.status_code,
@@ -641,7 +643,7 @@ class ApiBackend:
             if (
                 item.get("reep_id", reep_id) != reep_id
                 or not isinstance(day, str)
-                or len(day) != 10
+                or _DAY.fullmatch(day) is None
                 or (successor is None) != (outcome is IdOutcome.RETIRED)
                 or not (successor is None or isinstance(successor, str))
             ):

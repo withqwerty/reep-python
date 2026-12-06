@@ -20,14 +20,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Downloads, imports and shipped `reep-register.duckdb` files of the
   `reep-public-register/6` layout. The slim profile carries `id_history` when the
   release has it.
-- `Register.current` reports an ID that has a `retired` history entry and no
-  entity as `retired`, with the ID itself as `current_id`.
 
 ### Changed
 
 - The register 6 reader is forward tolerant: a release may add tables, and add
   columns after the known ones, without breaking this version. A missing known
-  table, a removed, renamed, reordered or retyped known column, or another
+  table, a removed, renamed, reordered or retyped (in schema.json) known column, or another
   `reep-public-register/` version is still refused with an upgrade hint. Register
   5 is still read exactly.
 

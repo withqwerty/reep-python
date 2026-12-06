@@ -7,8 +7,9 @@ tables and columns before any data is read.
 
 Register 5 is read exactly. From register 6 on the reader is forward tolerant: a
 release may add tables, and add columns after the known ones, without breaking an
-installed SDK. A removed, renamed, reordered or retyped known column, a missing
-known table, or another ``schema_version`` is still refused.
+installed SDK. A removed, renamed or reordered known column, a known column retyped
+in ``schema.json``, a missing known table, or another ``schema_version`` is still
+refused.
 """
 
 from __future__ import annotations
@@ -298,8 +299,16 @@ def check_history(con: duckdb.DuckDBPyConnection) -> None:
             "HAVING count(*)<>1)"
         ),
     }
+    import duckdb
+
     for label, sql in checks.items():
-        row = con.execute(sql).fetchone()
+        try:
+            row = con.execute(sql).fetchone()
+        except duckdb.Error as exc:
+            raise UnsupportedReleaseError(
+                f"Invalid register id_history content: {label}.",
+                hint="The file may be damaged. Delete it and download it again.",
+            ) from exc
         if row is None or int(row[0]):
             raise UnsupportedReleaseError(
                 f"Invalid register id_history content: {label}.",

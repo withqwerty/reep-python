@@ -267,9 +267,11 @@ break installed SDKs:
   reads none of them.
 - A known table may have added columns after its known columns. The SDK reads only
   the known columns.
-- A missing known table, a removed, renamed, reordered or retyped known column, an
-  unknown outcome, or a `schema_version` other than `reep-public-register/6` is
-  still refused. An additive change keeps the version; any other change to the
+- A missing known table, a removed, renamed or reordered known column, a retyped
+  known column in `schema.json`, an unknown outcome, or a `schema_version` other
+  than `reep-public-register/6` is still refused. A shipped DuckDB file is checked
+  by column names, as for register 5; a value that does not fit the checks is
+  refused. An additive change keeps the version; any other change to the
   public layout needs a new version and a new SDK release.
 
 Register 5 stays exact. Register 6 publishes no change feed either.

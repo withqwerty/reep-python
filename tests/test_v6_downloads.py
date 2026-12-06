@@ -63,11 +63,9 @@ def _check_history(reg: Register) -> None:
     assert reg.history(OTHER_TEAM) == []
     with pytest.raises(NotFoundError):
         reg.history(UNKNOWN)
-    # A retired ID has no entity row; its history says it was retired.
-    state = reg.current(RETIRED)
-    assert state.status is IdStatus.RETIRED
-    assert state.current_id == RETIRED
-    assert reg.current(UNKNOWN).status is IdStatus.UNKNOWN
+    # current() is unchanged by the history: a retired ID with no entity row
+    # stays unknown until WIT-4435 decides how a retirement maps.
+    assert reg.current(RETIRED).status is IdStatus.UNKNOWN
     # The merge is still followed through redirects.
     assert reg.current(OLD).current_id == TEAM
 
@@ -310,6 +308,7 @@ def test_api_without_the_history_route(v6: V6Bucket) -> None:
         {"outcome": "renamed", "successor_id": TEAM, "effective_date": "2026-11-30"},
         {"outcome": "retired", "successor_id": TEAM, "effective_date": "2026-11-30"},
         {"outcome": "merged", "successor_id": TEAM, "effective_date": "2026-11"},
+        {"outcome": "merged", "successor_id": TEAM, "effective_date": "2026-W49-1"},
         {"outcome": "merged", "successor_id": TEAM},
     ],
 )
@@ -325,3 +324,26 @@ def test_checksum_still_binds_schema_json(v6: V6Bucket, tmp_path: Path) -> None:
     v6.replace_object("schema.json", (v6.root / "schema.json").read_bytes() + b"\n")
     with v6.client() as client, pytest.raises(ChecksumMismatchError):
         sync(client=client, settings=make_settings(tmp_path / "cache"))
+
+
+def test_a_typed_history_column_in_a_shipped_file_is_a_reep_error(
+    v6: V6Bucket,
+) -> None:
+    path = v6.root / "reep-register.duckdb"
+    with duckdb.connect(str(path)) as con:
+        con.execute(
+            "ALTER TABLE id_history ALTER effective_date TYPE DATE "
+            "USING effective_date::DATE"
+        )
+    with pytest.raises(UnsupportedReleaseError, match="id_history"):
+        LocalBackend(path)
+
+
+def test_api_refuses_a_history_for_another_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeApi(history=_api_rows())
+    original = fake._history
+    monkeypatch.setattr(fake, "_history", lambda _rid: original(OLD))
+    with _api(fake) as api, pytest.raises(ApiError, match="unexpected history"):
+        api.history(TEAM)

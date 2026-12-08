@@ -7,6 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
 ### Added
 
 - `Register.history(reep_id)`, `reep history <reep_id>` and the MCP `history` tool
@@ -186,7 +188,8 @@ key that names two entities still does.
 
 - Package name reservation. The `reep` command prints where to get the register today.
 
-[Unreleased]: https://github.com/withqwerty/reep-python/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/withqwerty/reep-python/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/withqwerty/reep-python/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/withqwerty/reep-python/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/withqwerty/reep-python/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/withqwerty/reep-python/compare/v0.1.0...v0.2.0

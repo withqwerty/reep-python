@@ -1,6 +1,6 @@
 ---
 name: reep
-description: Look up and convert football (soccer) provider IDs with the Reep Register and the reep command. Use it to find the Reep ID of a Transfermarkt, Opta, FBref, Sofascore, Wyscout, FotMob or other provider ID; to translate a player, coach, team, competition or match ID from one provider to another; to check whether a stored Reep ID merged or was withdrawn; or to fill Reep IDs into the user's database.
+description: Look up and convert football (soccer) provider IDs with the Reep Register and the reep command. Use it to find the Reep ID of a Transfermarkt, FBref, Sofascore, Wyscout, FotMob, WhoScored or other provider ID; to translate a player, coach, team, competition or match ID from one provider to another; to check whether a stored Reep ID merged or was withdrawn; or to fill Reep IDs into the user's database.
 ---
 
 # Reep Register lookups
@@ -69,7 +69,7 @@ Reep ID, status and label, so a separate `resolve` is not needed:
 
 ```bash
 reep translate transfermarkt/spieler/568177 --to fbref --json
-reep translate transfermarkt/spieler/568177 --to opta --json
+reep translate transfermarkt/spieler/568177 --to fotmob --json
 ```
 
 Show an entity with its label and all its provider IDs:
@@ -96,7 +96,7 @@ Resolve many IDs: pass several, or one per line on stdin with `-`:
 
 ```bash
 reep resolve transfermarkt/spieler/568177 transfermarkt/spieler/35664 --json
-printf 'transfermarkt/spieler/568177\nopta/person/p1\n' | reep resolve - --json
+printf 'transfermarkt/spieler/568177\nfotmob/player/1096353\n' | reep resolve - --json
 ```
 
 Find candidates by name, for the user to confirm:

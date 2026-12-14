@@ -447,7 +447,7 @@ def resolve(
     \b
     Examples:
       reep resolve transfermarkt spieler 568177
-      reep resolve transfermarkt/spieler/568177 opta/person/p1 --json
+      reep resolve transfermarkt/spieler/568177 fotmob/player/1096353 --json
       cat ids.txt | reep resolve - --jsonl
     """
     out = Output("resolve", fmt or "table")
@@ -537,7 +537,7 @@ def translate(
     \b
     Examples:
       reep translate transfermarkt spieler 568177 --to fbref
-      reep translate transfermarkt/spieler/568177 --to opta --json
+      reep translate transfermarkt/spieler/568177 --to fotmob --json
     """
     out = Output("translate", fmt or "table")
     pids = _parse_ids(ids)

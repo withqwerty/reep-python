@@ -96,7 +96,7 @@ Resolve many IDs: pass several, or one per line on stdin with `-`:
 
 ```bash
 reep resolve transfermarkt/spieler/568177 transfermarkt/spieler/35664 --json
-printf 'transfermarkt/spieler/568177\nfotmob/player/1096353\n' | reep resolve - --json
+printf 'transfermarkt/spieler/568177\nfotmob/person/1096353\n' | reep resolve - --json
 ```
 
 Find candidates by name, for the user to confirm:

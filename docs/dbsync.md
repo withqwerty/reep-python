@@ -39,7 +39,7 @@ tables:
     status: reep_status       # optional: the sync status of each row
     provider_ids:             # provider/namespace: column
       transfermarkt/spieler: tm_id
-      fotmob/player: fotmob_id
+      fotmob/person: fotmob_id
       fbref/person: fbref_id
 ```
 

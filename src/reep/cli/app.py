@@ -447,7 +447,7 @@ def resolve(
     \b
     Examples:
       reep resolve transfermarkt spieler 568177
-      reep resolve transfermarkt/spieler/568177 fotmob/player/1096353 --json
+      reep resolve transfermarkt/spieler/568177 fotmob/person/1096353 --json
       cat ids.txt | reep resolve - --jsonl
     """
     out = Output("resolve", fmt or "table")

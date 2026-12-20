@@ -161,7 +161,9 @@ AUTH_STATUS = _object(
     {
         "key_source": _OPT_STR,
         "key": _OPT_STR,
+        "organisation": _OPT_STR,
         "plan": _OPT_STR,
+        "visible_providers": {"type": "array", "items": _STR},
         "expires_at": _OPT_STR,
         "days_remaining": _OPT_INT,
         "credits_remaining": _OPT_INT,

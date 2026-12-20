@@ -515,7 +515,7 @@ def import_release(
                     raise UnsupportedReleaseError(
                         f"A {layout.label} import requires the bound schema.json."
                     )
-                bind_register_schema(manifest, schema.read_bytes())
+                manifest = bind_register_schema(manifest, schema.read_bytes())
         if stamp is not None and manifest.stamp != stamp:
             raise ConfigError(
                 f"{local_manifest} is for release {manifest.stamp}, not {stamp}."

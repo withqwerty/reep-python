@@ -774,6 +774,16 @@ class Register:
             raise InvalidArgumentError("key_status() requires the API backend.")
         return fn()  # type: ignore[no-any-return]
 
+    def visible_providers(self) -> tuple[str, ...]:
+        """Return private providers enabled on the API key (``WIT-4609``).
+
+        Returns an empty tuple on the local backend or for standard public keys.
+        """
+        fn = getattr(self._backend, "visible_providers", None)
+        if fn is None:
+            return ()
+        return fn()  # type: ignore[no-any-return]
+
     def notices(
         self,
         *,

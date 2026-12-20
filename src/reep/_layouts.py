@@ -31,10 +31,12 @@ __all__ = [
     "LAYOUTS",
     "V5",
     "V6",
+    "V7",
     "RegisterLayout",
     "check_history",
     "for_inventory",
     "get",
+    "resolve_schema_document",
 ]
 
 METADATA_COLUMNS: tuple[str, ...] = ("key", "value")
@@ -246,13 +248,58 @@ V6 = RegisterLayout(
     tolerant=True,
 )
 
+#: Register 7: register 6 plus ``corroboration_status`` on ``entities`` (2026-12-18.1).
+V7 = RegisterLayout(
+    schema="reep-public-register/7",
+    label="register 7",
+    columns={
+        **_V5_COLUMNS,
+        "entities": (*_V5_COLUMNS["entities"], "corroboration_status"),
+        "id_history": ("reep_id", "outcome", "successor_id", "effective_date"),
+    },
+    count_keys={**_V5_COUNT_KEYS, "id_history": "id_history_count"},
+    additions=_ADDITIONS,
+    tolerant=True,
+)
+
 #: Every register layout, by ``schema_version``.
-LAYOUTS: dict[str, RegisterLayout] = {V5.schema: V5, V6.schema: V6}
+LAYOUTS: dict[str, RegisterLayout] = {V5.schema: V5, V6.schema: V6, V7.schema: V7}
 
 
 def get(schema_version: str | None) -> RegisterLayout | None:
     """Return the register layout that a schema version names, if any."""
     return LAYOUTS.get(schema_version) if schema_version else None
+
+
+def resolve_schema_document(
+    raw: bytes,
+    ref: dict[str, Any],
+    inventory: frozenset[str] | None = None,
+) -> RegisterLayout:
+    """Bind ``schema.json`` to its descriptor entry and resolve its layout.
+
+    Unlike :meth:`RegisterLayout.schema_document`, this dispatches on the
+    ``schema_version`` inside ``schema.json`` so layouts that share a file
+    inventory (such as register 6 and register 7) resolve cleanly.
+    """
+    _v4.bound_bytes(raw, ref, "schema.json")
+    value = _v4.loads(raw, "schema.json")
+    document = _v4.exact(value, {"schema_version", "tables"}, "register schema")
+    schema_version = document["schema_version"]
+    layout = LAYOUTS.get(schema_version) if isinstance(schema_version, str) else None
+    if layout is None:
+        raise UnsupportedReleaseError(
+            f"The release register schema {schema_version!r} is not "
+            "supported by this version of reep.",
+            hint=_UPGRADE_HINT,
+        )
+    if inventory is not None and not layout.accepts_inventory(inventory):
+        raise UnsupportedReleaseError(
+            f"The release file inventory does not match {layout.label}.",
+            hint=_UPGRADE_HINT,
+        )
+    layout.schema_document(raw, ref)
+    return layout
 
 
 def for_inventory(files: frozenset[str]) -> RegisterLayout | None:

@@ -42,9 +42,7 @@ def _v7_schema_bytes() -> bytes:
                     "entity_type",
                 )
             ],
-            "redirects": [
-                {"name": c, "type": "VARCHAR"} for c in ("from_id", "to_id")
-            ],
+            "redirects": [{"name": c, "type": "VARCHAR"} for c in ("from_id", "to_id")],
             "overlay_links": [
                 {"name": c, "type": "VARCHAR"}
                 for c in ("reep_id", "qid", "entity_type")

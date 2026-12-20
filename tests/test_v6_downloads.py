@@ -185,7 +185,7 @@ def test_another_register_version_is_refused(v6: V6Bucket) -> None:
     path = v6.root / "reep-register.duckdb"
     with duckdb.connect(str(path)) as con:
         con.execute(
-            "UPDATE release_metadata SET value = 'reep-public-register/7' "
+            "UPDATE release_metadata SET value = 'reep-public-register/8' "
             "WHERE key = 'schema_version'"
         )
     with pytest.raises(UnsupportedReleaseError, match="cannot read"):

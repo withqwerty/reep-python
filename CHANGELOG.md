@@ -7,6 +7,21 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Downloads, imports and shipped `reep-register.duckdb` files of the
+  `reep-public-register/7` layout (register 6 plus `corroboration_status` on
+  `entities`, published from release `2026-12-18.1` on).
+- `Register.visible_providers()` and `ApiBackend.visible_providers()` to inspect
+  per-key private provider visibility (`WIT-4609`) returned by `GET /key`.
+- `reep auth status` (table and `--json`) now surfaces `organisation` and
+  `visible_providers` from `GET /key`.
+
+### Changed
+
+- `ReleaseClient` explicitly sends `User-Agent: reep-python/<version>` on every
+  manifest and download request, even when a custom `httpx.Client` is supplied.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added

@@ -7,6 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-20
+
 ### Added
 
 - Downloads, imports and shipped `reep-register.duckdb` files of the
@@ -203,7 +205,8 @@ key that names two entities still does.
 
 - Package name reservation. The `reep` command prints where to get the register today.
 
-[Unreleased]: https://github.com/withqwerty/reep-python/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/withqwerty/reep-python/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/withqwerty/reep-python/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/withqwerty/reep-python/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/withqwerty/reep-python/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/withqwerty/reep-python/compare/v0.2.0...v0.3.0

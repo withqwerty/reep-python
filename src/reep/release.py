@@ -536,7 +536,7 @@ class ReleaseClient:
             manifest = with_source_manifest(manifest, raw)
             if _layouts.get(manifest.schema_version) is not None:
                 ref = parsed["files"]["schema.json"]
-                bind_register_schema(
+                manifest = bind_register_schema(
                     manifest, self._get_bytes(ref["key"], max_bytes=_v4.METADATA_LIMIT)
                 )
         elif pointer is not None and pointer.selection is not None:
@@ -647,7 +647,9 @@ class ReleaseClient:
             offset = 0
         if offset == total and total > 0:
             return
-        headers = {"Range": f"bytes={offset}-"} if offset else {}
+        headers = {"User-Agent": USER_AGENT}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
         with self._http.stream("GET", url, headers=headers) as response:
             if response.status_code == 404:
                 raise NotFoundError(f"{url} does not exist on the release bucket.")
@@ -678,7 +680,9 @@ class ReleaseClient:
         attempt = 0
         while True:
             try:
-                with self._http.stream("GET", url) as response:
+                with self._http.stream(
+                    "GET", url, headers={"User-Agent": USER_AGENT}
+                ) as response:
                     if response.status_code == 404:
                         raise NotFoundError(
                             f"{url} does not exist on the release bucket."
@@ -753,8 +757,11 @@ def with_source_manifest(manifest: ReleaseManifest, raw: bytes) -> ReleaseManife
     )
 
 
-def bind_register_schema(manifest: ReleaseManifest, raw: bytes) -> None:
+def bind_register_schema(manifest: ReleaseManifest, raw: bytes) -> ReleaseManifest:
     """Check a register release's ``schema.json`` against its descriptor.
+
+    Returns a manifest bound to the exact register layout named in ``schema.json``
+    (for example ``reep-public-register/6`` or ``reep-public-register/7``).
 
     Args:
         manifest: The register 5 or later release manifest.
@@ -765,12 +772,18 @@ def bind_register_schema(manifest: ReleaseManifest, raw: bytes) -> None:
         UnsupportedReleaseError: If the schema differs from the layout this
             version of reep reads.
     """
-    layout = _layouts.get(manifest.schema_version)
-    if layout is None:
+    if _layouts.get(manifest.schema_version) is None:
         raise UnsupportedReleaseError(
             f"Release {manifest.stamp} publishes no register schema."
         )
-    layout.schema_document(raw, dict(manifest.raw)["files"]["schema.json"])
+    layout = _layouts.resolve_schema_document(
+        raw,
+        dict(manifest.raw)["files"]["schema.json"],
+        frozenset(manifest.files),
+    )
+    if layout.schema == manifest.schema_version:
+        return manifest
+    return replace(manifest, schema_version=layout.schema)
 
 
 def _accepts_inventory(files: frozenset[str]) -> bool:

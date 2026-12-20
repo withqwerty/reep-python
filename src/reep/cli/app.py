@@ -966,15 +966,32 @@ def auth_status(fmt: str | None) -> int:
         )
     with Register.api(key, settings=settings) as reg:
         info = reg.backend.key_status().get("key") or {}  # type: ignore[attr-defined]
+    visible = info.get("visible_providers")
+    visible_list = (
+        sorted(p.strip().lower() for p in visible if isinstance(p, str) and p.strip())
+        if isinstance(visible, list)
+        else []
+    )
     data = {
         "key_source": auth.key_source(settings),
         "key": auth.mask(key),
+        "organisation": info.get("organisation"),
         "plan": info.get("plan"),
+        "visible_providers": visible_list,
         "expires_at": info.get("expires_at"),
         "days_remaining": info.get("days_remaining"),
         "credits_remaining": info.get("credits_remaining"),
     }
-    text = render_fields([(k.replace("_", " "), v) for k, v in data.items()])
+    text = render_fields(
+        [
+            (
+                k.replace("_", " "),
+                ", ".join(v) if isinstance(v, list) else v,
+            )
+            for k, v in data.items()
+            if not (isinstance(v, list) and not v)
+        ]
+    )
     out.emit(data, release_stamp=None, backend="api", text=text)
     return EXIT_OK
 

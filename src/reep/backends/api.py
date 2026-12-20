@@ -232,6 +232,23 @@ class ApiBackend:
         """Return the key's plan, expiry and remaining quota (``GET /key``)."""
         return self._get_json("/key")
 
+    def visible_providers(self) -> tuple[str, ...]:
+        """Return private providers enabled on this key (``WIT-4609``)."""
+        key = self.key_status().get("key")
+        if not isinstance(key, dict):
+            return ()
+        raw = key.get("visible_providers")
+        if not isinstance(raw, list):
+            return ()
+        cleaned = sorted(
+            {
+                item.strip().lower()
+                for item in raw
+                if isinstance(item, str) and item.strip()
+            }
+        )
+        return tuple(cleaned)
+
     def changes(
         self,
         *,
